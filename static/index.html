@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ladder Telemetry &amp; Replay Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">LT</div>
+        <div>
+          <h1>Ladder Telemetry &amp; Replay Studio</h1>
+          <p class="subtitle">Szinkronizált digitális iker, kézi validáló &amp; H.264 MP4 export</p>
+        </div>
+      </div>
+
+      <div class="topbar-status" id="headerBadges">
+        <span class="badge" id="badgeLadder">Létra: nincs betöltve</span>
+        <span class="badge" id="badgeVideo">Videó: nincs betöltve</span>
+        <span class="badge" id="badgeTracking">Elemzés: várakozik</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-secondary" id="btnOpenSetup" type="button">Adatbetöltés &amp; Kalibráció</button>
+        <button class="btn btn-ghost" id="btnLoadDemo" type="button" title="Szintetikus demo videó és nyomkövetés betöltése">Demo</button>
+        <button class="btn btn-primary" id="btnOpenExportMp4" type="button" disabled>Export MP4</button>
+        <button class="btn btn-secondary" id="btnExportCsv" type="button" disabled>Export CSV</button>
+        <button class="btn btn-secondary" id="btnExportJson" type="button" disabled>Export JSON</button>
+      </div>
+    </header>
+
+    <!-- Main 3-Band Studio + Right Validation Sidebar -->
+    <main class="studio-grid">
+      <section class="telemetry-column">
+        <!-- 1. Top Panel: Reality Video + Overlay -->
+        <article class="panel panel-reality">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="dot dot-cyan"></span>
+              <h2>1. Valóság (Eredeti videó &amp; Rávetített modell)</h2>
+            </div>
+            <div class="overlay-toggles">
+              <label class="toggle-chip">
+                <input type="checkbox" id="chkOverlayLadder" checked>
+                <span>Létramodell</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="chkOverlayMouse" checked>
+                <span>Egér / mancsok</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="chkOverlaySlips" checked>
+                <span>Félrelépés</span>
+              </label>
+            </div>
+          </div>
+          <div class="video-stage" id="videoStage">
+            <video id="videoPlayer" playsinline preload="auto" muted></video>
+            <canvas id="videoOverlayCanvas"></canvas>
+            <div class="stage-empty" id="videoEmptyState">
+              <p>Tölts be egy <code>ladder_model.json</code> fájlt és egy videót az <strong>Adatbetöltés &amp; Kalibráció</strong> gombbal, vagy próbáld ki azonnal a <strong>Demo</strong> móddal.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- 2. Middle Panel: 2D Digital Twin -->
+        <article class="panel panel-twin">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="dot dot-emerald"></span>
+              <h2>2. Digitális Iker (Torzításmentes 2D Létra &amp; Hibatérkép)</h2>
+            </div>
+            <div class="twin-legend">
+              <span><i class="swatch swatch-fov"></i> Kamera FOV</span>
+              <span><i class="swatch swatch-start"></i> Start kapu</span>
+              <span><i class="swatch swatch-end"></i> Cél kapu</span>
+              <span><i class="swatch swatch-slip"></i> Félrelépés pin (kattintható)</span>
+            </div>
+          </div>
+          <div class="canvas-wrap twin-wrap">
+            <canvas id="digitalTwinCanvas"></canvas>
+          </div>
+        </article>
+
+        <!-- 3. Bottom Panel: Telemetry HUD & Timeline -->
+        <article class="panel panel-hud">
+          <div class="hud-top-row">
+            <div class="hud-cards">
+              <div class="hud-card">
+                <span class="hud-label">Stopper (Start → Cél)</span>
+                <strong class="hud-value mono text-emerald" id="hudStopwatch">0.000 s</strong>
+              </div>
+              <div class="hud-card">
+                <span class="hud-label">Pillanatnyi / Átlagseb.</span>
+                <strong class="hud-value mono text-cyan" id="hudSpeed">0.0 / 0.0 cm/s</strong>
+              </div>
+              <div class="hud-card">
+                <span class="hud-label">Max sebesség</span>
+                <strong class="hud-value mono" id="hudMaxSpeed">0.0 cm/s</strong>
+              </div>
+              <div class="hud-card">
+                <span class="hud-label">Félrelépések</span>
+                <strong class="hud-value mono text-rose" id="hudSlips">0</strong>
+              </div>
+              <div class="hud-card">
+                <span class="hud-label">Képkocka / Pozíció</span>
+                <strong class="hud-value mono" id="hudFramePos">#0 • 0.0 mm</strong>
+              </div>
+            </div>
+
+            <div class="chart-wrap">
+              <div class="chart-caption">
+                <span>Sebességprofil (cm/s) — kattints a grafikonra az ugráshoz</span>
+                <span class="mono muted" id="chartTimeReadout">t = 0.000 s</span>
+              </div>
+              <canvas id="speedChartCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="transport-bar">
+            <div class="transport-buttons">
+              <button class="btn btn-icon" id="btnPrevFrame" type="button" title="Előző képkocka (Balra nyíl)">◀</button>
+              <button class="btn btn-primary" id="btnPlayPause" type="button" title="Lejátszás / Szünet (Space)">▶ Lejátszás</button>
+              <button class="btn btn-icon" id="btnNextFrame" type="button" title="Következő képkocka (Jobbra nyíl)">▶</button>
+            </div>
+
+            <div class="scrubber-wrap">
+              <input type="range" id="frameScrubber" min="0" max="0" value="0" step="1" aria-label="Idővonal képkocka">
+            </div>
+
+            <div class="speed-group" role="group" aria-label="Lejátszási sebesség">
+              <button class="speed-btn" data-speed="0.1" type="button">0.1x</button>
+              <button class="speed-btn" data-speed="0.25" type="button">0.25x</button>
+              <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+              <button class="speed-btn active" data-speed="1" type="button">1x</button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Right Sidebar: Gate Tuning & Slip Validation Editor -->
+      <aside class="validation-sidebar">
+        <div class="panel sidebar-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="dot dot-amber"></span>
+              <h2>Kapuk Finomhangolása</h2>
+            </div>
+          </div>
+          <div class="gate-editor">
+            <div class="gate-row">
+              <div>
+                <span class="gate-name text-emerald">Start kapu</span>
+                <span class="gate-frame mono" id="lblStartGateFrame">Frame #0</span>
+              </div>
+              <div class="gate-controls">
+                <button class="btn btn-xs" id="btnStartMinus" type="button">-1</button>
+                <button class="btn btn-xs" id="btnStartPlus" type="button">+1</button>
+                <button class="btn btn-xs" id="btnStartSetCur" type="button" title="Aktuális képkocka beállítása Start kapunak">Akt.</button>
+                <button class="btn btn-xs" id="btnStartJump" type="button" title="Ugrás a Start kapuhoz">Ugrás</button>
+              </div>
+            </div>
+            <div class="gate-row">
+              <div>
+                <span class="gate-name text-rose">Cél kapu</span>
+                <span class="gate-frame mono" id="lblEndGateFrame">Frame #0</span>
+              </div>
+              <div class="gate-controls">
+                <button class="btn btn-xs" id="btnEndMinus" type="button">-1</button>
+                <button class="btn btn-xs" id="btnEndPlus" type="button">+1</button>
+                <button class="btn btn-xs" id="btnEndSetCur" type="button" title="Aktuális képkocka beállítása Cél kapunak">Akt.</button>
+                <button class="btn btn-xs" id="btnEndJump" type="button" title="Ugrás a Cél kapuhoz">Ugrás</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel sidebar-panel slip-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="dot dot-rose"></span>
+              <h2>Félrelépés Szerkesztő</h2>
+            </div>
+            <span class="mono muted" id="slipSummaryCount">0 db</span>
+          </div>
+
+          <div class="slip-toolbar">
+            <button class="btn btn-rose btn-full" id="btnAddManualSlip" type="button" disabled>
+              + Félrelépés hozzáadása (S)
+            </button>
+            <div class="slip-subactions">
+              <select id="selSlipLimb" aria-label="Végtag kiválasztása">
+                <option value="fl_paw">Bal mellső (FL)</option>
+                <option value="fr_paw">Jobb mellső (FR)</option>
+                <option value="hl_paw">Bal hátsó (HL)</option>
+                <option value="hr_paw">Jobb hátsó (HR)</option>
+                <option value="paw" selected>Általános mancs</option>
+              </select>
+              <button class="btn btn-xs" id="btnUndoSlip" type="button" disabled>Visszavonás</button>
+            </div>
+          </div>
+
+          <div class="slip-list" id="slipList">
+            <div class="empty-list">Nincs detektált vagy rögzített félrelépés.</div>
+          </div>
+          <p class="shortcut-hint">
+            Gyorsbillentyűk: <code>Space</code> Play/Pause • <code>←</code>/<code>→</code> ±1 frame • <code>S</code> új félrelépés
+          </p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Setup & Calibration Dialog -->
+  <dialog id="setupDialog" class="modal-dialog modal-wide">
+    <div class="modal-header">
+      <div>
+        <h2>Adatbetöltés, Kalibráció &amp; Pipeline Indítás</h2>
+        <p class="muted">Töltsd be a létramodellt, a videót, majd válassz külső JSON betöltést vagy beépített nyomkövetést.</p>
+      </div>
+      <button class="btn btn-ghost" id="btnCloseSetup" type="button">✕ Bezárás</button>
+    </div>
+
+    <div class="setup-grid">
+      <!-- Left column: Inputs -->
+      <div class="setup-col">
+        <div class="setup-card">
+          <h3>1. Kalibrált létramodell (<code>ladder_model.json</code>)</h3>
+          <div class="input-row">
+            <input type="file" id="inputLadderFile" accept=".json,application/json">
+            <button class="btn btn-secondary" id="btnUseDefaultLadder" type="button">Munkakönyvtár alapértelmezett</button>
+          </div>
+          <p class="status-line" id="setupLadderStatus">Nincs betöltve.</p>
+        </div>
+
+        <div class="setup-card">
+          <h3>2. Videófájl (<code>.mp4</code>, <code>.mts</code>, <code>.mov</code>, <code>.avi</code>)</h3>
+          <input type="file" id="inputVideoFile" accept=".mp4,.mts,.m2ts,.mov,.avi,.mkv,video/*">
+          <div class="progress-box hidden" id="transcodeProgressBox">
+            <div class="progress-track"><div class="progress-fill" id="transcodeProgressBar"></div></div>
+            <span class="progress-text mono" id="transcodeProgressText">0%</span>
+          </div>
+          <p class="status-line" id="setupVideoStatus">Nincs betöltve.</p>
+        </div>
+
+        <div class="setup-card">
+          <h3>3A. Opcionális: Kész <code>tracking_data.json</code> betöltése</h3>
+          <input type="file" id="inputTrackingFile" accept=".json,application/json">
+          <p class="small-note">Támogatja a stúdió formátumot, illetve YOLO-pose / DeepLabCut kulcspont JSON-t.</p>
+        </div>
+
+        <div class="setup-card">
+          <h3>3B. Beépített videóelemző pipeline</h3>
+          <label class="field-label" for="selCameraMode">Kamera üzemmód</label>
+          <select id="selCameraMode">
+            <option value="static">Statikus kamera (4 referenciapont → 1 homográfia)</option>
+            <option value="moving_aruco">Mozgatott kamera — ArUco markerekkel</option>
+            <option value="moving_markerless">Mozgatott kamera — Marker nélküli (LK + létrafok drift korrekció)</option>
+          </select>
+
+          <div id="arucoControls" class="hidden sub-row">
+            <select id="selArucoDict">
+              <option value="AUTO">AUTO szótár</option>
+              <option value="DICT_4X4_50">DICT_4X4_50</option>
+              <option value="DICT_4X4_100">DICT_4X4_100</option>
+              <option value="DICT_5X5_100">DICT_5X5_100</option>
+              <option value="DICT_6X6_250">DICT_6X6_250</option>
+              <option value="DICT_APRILTAG_36h11">DICT_APRILTAG_36h11</option>
+            </select>
+            <button class="btn btn-xs" id="btnTestAruco" type="button">ArUco detektálás teszt</button>
+          </div>
+
+          <div class="two-cols">
+            <div>
+              <label class="field-label" for="inpSlipSensitivity">Félrelépés érzékenység</label>
+              <input type="range" id="inpSlipSensitivity" min="0.1" max="1.0" step="0.05" value="0.55">
+            </div>
+            <div>
+              <label class="field-label" for="inpSlipMinFrames">Min. időtartam (N frame)</label>
+              <input type="number" id="inpSlipMinFrames" min="2" max="15" value="3">
+            </div>
+          </div>
+
+          <div class="progress-box hidden" id="analyzeProgressBox">
+            <div class="progress-track"><div class="progress-fill" id="analyzeProgressBar"></div></div>
+            <span class="progress-text mono" id="analyzeProgressText">0%</span>
+          </div>
+
+          <button class="btn btn-primary btn-full" id="btnRunAnalysis" type="button" disabled>
+            Videóelemzés &amp; Követés indítása
+          </button>
+        </div>
+      </div>
+
+      <!-- Right column: Frame 0 Calibration Canvas -->
+      <div class="setup-col">
+        <div class="setup-card calib-card">
+          <div class="calib-header">
+            <h3>Első képkocka — 4 pontos létra-illesztés</h3>
+            <div class="calib-actions">
+              <button class="btn btn-xs" id="btnPresetFullLadder" type="button">Teljes létra sarkai</button>
+              <button class="btn btn-xs" id="btnPresetFirstSpan" type="button">Start + első 15 fok</button>
+              <button class="btn btn-xs" id="btnClearCalibPts" type="button">Pontok törlése</button>
+            </div>
+          </div>
+          <p class="small-note">Kattints 4 pontra a videó 0. képkockáján (bal felső, jobb felső, jobb alsó, bal alsó), és add meg a hozzájuk tartozó létra <code>X / Y (mm)</code> koordinátákat. A pontok utólag húzhatók.</p>
+
+          <div class="calib-canvas-wrap">
+            <canvas id="calibCanvas"></canvas>
+          </div>
+
+          <div class="calib-points-table" id="calibPointsTable"></div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Export MP4 Dialog -->
+  <dialog id="exportDialog" class="modal-dialog modal-narrow">
+    <div class="modal-header">
+      <h2>Telemetria MP4 Exportálása</h2>
+      <button class="btn btn-ghost" id="btnCloseExport" type="button">✕</button>
+    </div>
+
+    <div class="export-form">
+      <label class="field-label" for="selExportLayout">Elrendezés</label>
+      <select id="selExportLayout">
+        <option value="split">Osztott képernyő (Eredeti videó + Digitális Iker + HUD)</option>
+        <option value="digital_twin">Csak Digitális Iker Animáció + HUD</option>
+      </select>
+
+      <label class="field-label" for="selExportSpeed">Lejátszási sebesség</label>
+      <select id="selExportSpeed">
+        <option value="1.0">1x (Valós idejű)</option>
+        <option value="0.5">0.5x (Lassított visszajátszás)</option>
+      </select>
+
+      <label class="toggle-chip export-chk">
+        <input type="checkbox" id="chkExportOverlay" checked>
+        <span>Rávetített létramodell és félrelépések az eredeti videón</span>
+      </label>
+
+      <div class="progress-box hidden" id="exportProgressBox">
+        <div class="progress-track"><div class="progress-fill" id="exportProgressBar"></div></div>
+        <span class="progress-text mono" id="exportProgressText">0%</span>
+      </div>
+
+      <div id="exportResultBox" class="hidden export-result">
+        <a id="exportDownloadLink" class="btn btn-emerald btn-full" href="#" download>Kész MP4 letöltése</a>
+      </div>
+
+      <button class="btn btn-primary btn-full" id="btnStartMp4Export" type="button">MP4 Renderelés indítása</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+.sessions/
+__pycache__/
+*/__pycache__/
+*.py[cod]
+*.pyo
+.DS_Store
+.venv/
+venv/
+.pytest_cache/
+*.mp4
+*.mts
+*.m2ts
+*.mov
+*.avi
+*.mkv
