@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import shutil
 import socket
+import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -29,12 +31,17 @@ from models import (
 )
 from renderer import render_telemetry_mp4
 from tracker import ARUCO_DICTIONARIES, detect_aruco_in_frame, generate_demo_session, run_tracking_pipeline
+from version import APP_NAME, APP_VERSION
 from video_utils import encode_jpeg, ensure_browser_mp4, extract_frame_bgr
 
 
 BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
-SESSIONS_DIR = BASE_DIR / ".sessions"
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+STATIC_DIR = RESOURCE_DIR / "static"
+if getattr(sys, "frozen", False):
+    SESSIONS_DIR = Path(tempfile.gettempdir()) / "ladder_replay_studio_sessions"
+else:
+    SESSIONS_DIR = BASE_DIR / ".sessions"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -43,7 +50,7 @@ SESSIONS: OrderedDict[str, dict[str, Any]] = OrderedDict()
 JOBS: dict[str, dict[str, Any]] = {}
 STATE_LOCK = threading.Lock()
 
-app = FastAPI(title="Ladder Telemetry & Replay Studio", version="1.0.0")
+app = FastAPI(title=APP_NAME, version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -80,6 +87,7 @@ def _find_default_ladder_path() -> Optional[Path]:
         BASE_DIR.parent / "ladder_model.json",
         BASE_DIR / "ladder_model.json",
         Path.cwd() / "ladder_model.json",
+        RESOURCE_DIR / "assets" / "default_ladder_model.json",
     ]
     for cand in candidates:
         if cand.is_file():
@@ -168,6 +176,7 @@ async def health() -> dict[str, Any]:
     default_ladder = _find_default_ladder_path()
     return {
         "status": "ok",
+        "version": APP_VERSION,
         "opencv_version": cv2.__version__,
         "aruco_dictionaries": list(ARUCO_DICTIONARIES.keys()),
         "has_default_ladder": default_ladder is not None,
@@ -586,8 +595,8 @@ def _get_lan_ip() -> str:
 if __name__ == "__main__":
     lan_ip = _get_lan_ip()
     print("\n============================================================")
-    print("  Ladder Telemetry & Replay Studio elindítva!")
+    print(f"  {APP_NAME} v{APP_VERSION} elindítva!")
     print("  Helyi böngészőből:   http://localhost:8001")
     print(f"  Helyi hálózatról:    http://{lan_ip}:8001")
     print("============================================================\n")
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host="0.0.0.0", port=8001, log_config=None if sys.stdout is None else uvicorn.config.LOGGING_CONFIG)

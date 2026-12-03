@@ -19,14 +19,16 @@ if str(STUDIO_DIR) not in sys.path:
     sys.path.insert(0, str(STUDIO_DIR))
 
 from app import app
+import launcher
 from models import export_results_csv, export_results_json, normalize_ladder_model, normalize_tracking_data
 from renderer import render_telemetry_mp4
 from slip_detector import ModelBasedSlipDetector
 from tracker import ExternalPoseDetector, detect_aruco_in_frame, generate_demo_session, run_tracking_pipeline
+from version import APP_VERSION
 from video_utils import FFmpegVideoWriter, ensure_browser_mp4, probe_video
 
 
-LADDER_PATH = Path("/Users/zalma/Dokumentumok/AOK/ladder_model.json")
+LADDER_PATH = STUDIO_DIR / "assets" / "default_ladder_model.json"
 
 
 class StudioTestSuite(unittest.TestCase):
@@ -220,9 +222,12 @@ class StudioTestSuite(unittest.TestCase):
         self.assertEqual(info["height"] % 2, 0)
 
     def test_07_fastapi_endpoints_lifecycle(self) -> None:
+        self.assertEqual(APP_VERSION, "0.0.1")
+        self.assertTrue(callable(launcher.main))
         with TestClient(app) as client:
             h = client.get("/api/health")
             self.assertEqual(h.status_code, 200)
+            self.assertEqual(h.json()["version"], "0.0.1")
             self.assertTrue(h.json()["has_default_ladder"])
 
             s = client.post("/api/session/create")

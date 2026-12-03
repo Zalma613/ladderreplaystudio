@@ -1,6 +1,6 @@
-# Ladder Telemetry & Replay Studio
+# Ladder Telemetry & Replay Studio (v0.0.1)
 
-Helyben futtatható, interaktív webalkalmazás egér-létrateszt videók elemzéséhez, szinkronizált 2D „digitális iker” animálásához, kézi félrelépés- és kapu-validáláshoz, valamint H.264 MP4 és CSV/JSON exportáláshoz.
+Helyben futtatható, interaktív webalkalmazás és asztali alkalmazás (`.exe` / `.dmg`) egér-létrateszt videók elemzéséhez, szinkronizált 2D „digitális iker” animálásához, kézi félrelépés- és kapu-validáláshoz, valamint H.264 MP4 és CSV/JSON exportáláshoz.
 
 ## Főbb funkciók
 - **Bemenetek:** Kalibrált `ladder_model.json`, videófájl (`.mp4`, `.mts`, `.mov`, `.avi` — automatikus H.264 MP4 preview transzkódolás FFmpeg-gel), valamint opcionális külső `tracking_data.json` (YOLO-pose / DeepLabCut kulcspontok is) vagy beépített elemző pipeline.
@@ -16,6 +16,7 @@ Helyben futtatható, interaktív webalkalmazás egér-létrateszt videók elemz�
 - **Export (`renderer.py`, `models.py`):** Osztott képernyős vagy Digitális Iker + HUD H.264 MP4 export (`1x` / `0.5x`), valamint Excel / OriginPro kompatibilis UTF-8 BOM CSV és JSON export.
 
 ## Architektúra
+- `launcher.py` — Asztali `.exe` / `.dmg` belépési pont (helyi szerver indítása + böngésző megnyitása + leállító ablak)
 - `app.py` — FastAPI backend (`0.0.0.0:8001`), háttérfeladatok (`BackgroundTasks`) és munkamenet-kezelés
 - `tracker.py` — Kameraregisztráció és cserélhető egér-detektor (`BaseMouseDetector`, `OpenCVMouseDetector`, `ExternalPoseDetector`)
 - `slip_detector.py` — Félrelépés-detektor (`ModelBasedSlipDetector`)
@@ -24,12 +25,17 @@ Helyben futtatható, interaktív webalkalmazás egér-létrateszt videók elemz�
 - `models.py` — Sémanormalizálás, metrikák és CSV/JSON export
 - `static/` — Tiszta HTML5, CSS3 és Vanilla JS + HTML5 Canvas felület (build lépés nélkül)
 
-## Telepítés és indítás
+## Telepítés és indítás forrásból
 ```bash
 pip install -r requirements.txt
 python3 app.py
 ```
 Indítás után nyisd meg a böngészőben: `http://localhost:8001`
+
+## Asztali kiadás (.exe és .dmg)
+A `.github/workflows/build.yml` workflow minden `v*` tag (`v0.0.1`, stb.) pusholásakor automatikusan lefordítja a teszteket követően:
+- **Windows x64:** `LadderReplayStudio.exe`
+- **macOS:** `LadderReplayStudio_macOS.dmg`
 
 ## Tesztek futtatása
 ```bash

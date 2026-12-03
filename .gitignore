@@ -7,6 +7,11 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+build/
+dist/
+*.spec
+dmg_staging/
+*.iconset/
 *.mp4
 *.mts
 *.m2ts

@@ -1,0 +1,253 @@
+{
+  "metadata": {
+    "name": "Ladder_20261203",
+    "date": "2026-12-03T09:31:45+01:00",
+    "length_mm": 530.0,
+    "width_mm": 50.0,
+    "start_gate_x_mm": 0.0,
+    "end_gate_x_mm": 529.8,
+    "rung_count": 30
+  },
+  "rungs": [
+    {
+      "id": 1,
+      "x_mm": 11.38,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 11.38
+    },
+    {
+      "id": 2,
+      "x_mm": 32.01,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.63
+    },
+    {
+      "id": 3,
+      "x_mm": 42.42,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 10.41
+    },
+    {
+      "id": 4,
+      "x_mm": 51.05,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 8.63
+    },
+    {
+      "id": 5,
+      "x_mm": 71.78,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.73
+    },
+    {
+      "id": 6,
+      "x_mm": 92.9,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 21.12
+    },
+    {
+      "id": 7,
+      "x_mm": 103.39,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 10.49
+    },
+    {
+      "id": 8,
+      "x_mm": 122.18,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 18.79
+    },
+    {
+      "id": 9,
+      "x_mm": 142.71,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.53
+    },
+    {
+      "id": 10,
+      "x_mm": 162.52,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.81
+    },
+    {
+      "id": 11,
+      "x_mm": 182.6,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.08
+    },
+    {
+      "id": 12,
+      "x_mm": 201.46,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 18.86
+    },
+    {
+      "id": 13,
+      "x_mm": 221.04,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.58
+    },
+    {
+      "id": 14,
+      "x_mm": 240.47,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.43
+    },
+    {
+      "id": 15,
+      "x_mm": 260.36,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.89
+    },
+    {
+      "id": 16,
+      "x_mm": 269.99,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 9.63
+    },
+    {
+      "id": 17,
+      "x_mm": 289.74,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.75
+    },
+    {
+      "id": 18,
+      "x_mm": 309.65,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.91
+    },
+    {
+      "id": 19,
+      "x_mm": 328.79,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.14
+    },
+    {
+      "id": 20,
+      "x_mm": 348.68,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.89
+    },
+    {
+      "id": 21,
+      "x_mm": 369.12,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.44
+    },
+    {
+      "id": 22,
+      "x_mm": 389.22,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.1
+    },
+    {
+      "id": 23,
+      "x_mm": 398.55,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 9.33
+    },
+    {
+      "id": 24,
+      "x_mm": 418.9,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.35
+    },
+    {
+      "id": 25,
+      "x_mm": 438.74,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.84
+    },
+    {
+      "id": 26,
+      "x_mm": 458.6,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.86
+    },
+    {
+      "id": 27,
+      "x_mm": 478.9,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.3
+    },
+    {
+      "id": 28,
+      "x_mm": 498.8,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 19.9
+    },
+    {
+      "id": 29,
+      "x_mm": 519.62,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 20.82
+    },
+    {
+      "id": 30,
+      "x_mm": 528.8,
+      "y_start_mm": 0.0,
+      "y_end_mm": 50.0,
+      "z_mm": 0.0,
+      "gap_from_prev_mm": 9.18
+    }
+  ]
+}
