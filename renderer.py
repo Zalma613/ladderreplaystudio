@@ -250,7 +250,7 @@ def _draw_digital_twin(
     draw.text((ex_px - 12, lad_y0 - 34), "CÉL", fill=ROSE_RGB, font=fonts["tiny_bold"])
 
     # Persistent slip pins above ladder
-    for idx, s in enumerate(past_slips):
+    for _idx, s in enumerate(past_slips):
         px = x_to_px(float(s["x_mm"]))
         is_act = abs(int(s["frame"]) - frame_idx) <= 4
         pin_y = lad_y0 - 10

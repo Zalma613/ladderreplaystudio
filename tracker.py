@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 from scipy.signal import savgol_filter
 
-from models import PAW_KEYS, find_gap_for_x, recompute_metrics, to_native
+from models import PAW_KEYS, detect_runs, recompute_metrics, to_native
 from slip_detector import ModelBasedSlipDetector
 from video_utils import FFmpegVideoWriter
 
@@ -102,7 +102,7 @@ def detect_aruco_in_frame(frame_bgr: np.ndarray, dictionary_name: str = "AUTO") 
         if ids is not None and len(ids) > len(best_markers):
             best_dict = d_name
             best_markers = []
-            for c, m_id in zip(corners, ids.flatten()):
+            for c, m_id in zip(corners, ids.flatten(), strict=True):
                 pts = c.reshape(4, 2)
                 cx, cy = pts.mean(axis=0)
                 best_markers.append(
@@ -142,7 +142,7 @@ class BaseMouseDetector(ABC):
 
     detector_name: str = "base"
 
-    def prepare(self, video_path: Path, ladder: dict[str, Any], camera_mode: str) -> None:
+    def prepare(self, video_path: Path, ladder: dict[str, Any], camera_mode: str) -> None:  # noqa: B027
         """Optional pre-pass (e.g., background model estimation or neural network warmup)."""
 
     @abstractmethod
@@ -167,11 +167,21 @@ class OpenCVMouseDetector(BaseMouseDetector):
         self._bg_is_bright: Optional[bool] = None
         self._last_pos_mm: Optional[tuple[float, float]] = None
         self._last_dir_x: float = 1.0
+        self._goal_dir: float = 1.0
+        self._dx_hist: list[float] = []
+        self._lost_frames: int = 0
         self._camera_mode: str = "static"
 
     def prepare(self, video_path: Path, ladder: dict[str, Any], camera_mode: str) -> None:
         self._camera_mode = camera_mode
         self._last_pos_mm = None
+        self._dx_hist = []
+        self._lost_frames = 0
+        meta = ladder.get("metadata") or {}
+        start_x = float(meta.get("start_gate_x_mm", 0.0))
+        end_x = float(meta.get("end_gate_x_mm", meta.get("length_mm", 530.0)))
+        self._goal_dir = 1.0 if end_x >= start_x else -1.0
+        self._last_dir_x = self._goal_dir
         if camera_mode != "static":
             self._bg_gray = None
             return
@@ -180,7 +190,7 @@ class OpenCVMouseDetector(BaseMouseDetector):
         if not cap.isOpened():
             return
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        sample_count = min(24, max(6, total))
+        sample_count = min(48, max(6, total))
         indices = np.linspace(0, max(0, total - 1), sample_count, dtype=int) if total > 0 else np.arange(15)
         samples: list[np.ndarray] = []
         for idx in np.unique(indices):
@@ -191,7 +201,14 @@ class OpenCVMouseDetector(BaseMouseDetector):
         cap.release()
         if len(samples) >= 3:
             stack = np.stack(samples, axis=0)
-            self._bg_gray = np.median(stack, axis=0).astype(np.uint8)
+            med = np.median(stack, axis=0)
+            # The mouse often sits at the same place for a long time (goal end, grooming), so the plain
+            # temporal median keeps a dark "ghost" of it; the static background is the brighter
+            # (light wall) or darker (dark wall) tail of the per-pixel distribution.
+            if float(np.median(med)) >= 110.0:
+                self._bg_gray = np.percentile(stack, 85, axis=0).astype(np.uint8)
+            else:
+                self._bg_gray = np.percentile(stack, 15, axis=0).astype(np.uint8)
 
     def _build_ladder_roi_and_rung_mask(
         self,
@@ -280,18 +297,24 @@ class OpenCVMouseDetector(BaseMouseDetector):
         if not contours:
             return MouseDetection()
 
-        # Estimate expected mouse area in pixels from ladder mm scale
-        px_scale = float(np.linalg.norm(project_points(H_ladder_to_px, np.array([[10.0, 0.0], [20.0, 0.0]])) @ np.array([-1, 1])))
-        px_per_mm = max(0.5, px_scale / 10.0)
-        min_area = max(35.0, (px_per_mm ** 2) * 18.0)
+        # Estimate expected mouse area in pixels from the local ladder mm scale
+        my_ref = self._last_pos_mm[0] if self._last_pos_mm is not None else 0.5 * float((ladder.get("metadata") or {}).get("length_mm", 530.0))
+        probe = project_points(H_ladder_to_px, np.array([[my_ref, 0.0], [my_ref + 10.0, 0.0]]))
+        px_per_mm = max(0.5, float(np.linalg.norm(probe[1] - probe[0])) / 10.0)
+        # a mouse seen from the side is >1000 mm^2; 400 mm^2 rejects specks, reflections and tape edges
+        # (after the mouse left the frame, its reflection on the plexiglass was tracked as the mouse)
+        min_area = max(35.0, (px_per_mm ** 2) * 400.0)
 
         best_cnt = None
         best_score = -1e9
         best_mm = None
 
+        # ...and nothing far larger than a mouse (a person's shadow / reflection on the plexiglass
+        # behind the ladder was taken for the mouse once it had left the frame)
+        max_area = (px_per_mm ** 2) * 5000.0
         for cnt in contours:
             area = cv2.contourArea(cnt)
-            if area < min_area:
+            if area < min_area or area > max_area:
                 continue
             m = cv2.moments(cnt)
             if m["m00"] <= 0:
@@ -301,26 +324,39 @@ class OpenCVMouseDetector(BaseMouseDetector):
             mm_pt = project_points(H_px_to_ladder, np.array([[cx_px, cy_px]]))[0]
             mx_mm, my_mm = float(mm_pt[0]), float(mm_pt[1])
 
-            score = math.sqrt(area)
+            # Continuity first: once the mouse is being followed, the nearest plausible blob wins and a
+            # blob far away (shadow, hand, reflection) can only take over after the track was lost.
+            score = math.sqrt(area / (px_per_mm ** 2))
             if self._last_pos_mm is not None:
                 dist = math.hypot(mx_mm - self._last_pos_mm[0], my_mm - self._last_pos_mm[1])
-                if dist > 65.0:
-                    score -= dist * 1.5
-                else:
-                    score += max(0.0, 40.0 - dist * 0.5)
+                if dist > 80.0 and self._lost_frames < 15:
+                    continue
+                score -= dist * 2.0
             if score > best_score:
                 best_score = score
                 best_cnt = cnt
                 best_mm = (mx_mm, my_mm)
 
         if best_cnt is None or best_mm is None:
+            self._lost_frames += 1
+            if self._lost_frames >= 15:
+                self._last_pos_mm = None
             return MouseDetection()
+        self._lost_frames = 0
 
         mx_mm, my_mm = best_mm
         if self._last_pos_mm is not None:
             dx = mx_mm - self._last_pos_mm[0]
-            if abs(dx) > 0.6:
-                self._last_dir_x = 1.0 if dx > 0 else -1.0
+            self._dx_hist.append(dx)
+            if len(self._dx_hist) > 60:
+                self._dx_hist.pop(0)
+            # Heading: the mouse walks toward the goal; the head points backward only when it
+            # clearly walks back (> 30 mm over the last ~1-2 s), not on every small drift.
+            net = float(sum(self._dx_hist))
+            if net * self._goal_dir < -30.0:
+                self._last_dir_x = -self._goal_dir
+            elif net * self._goal_dir > 5.0:
+                self._last_dir_x = self._goal_dir
         self._last_pos_mm = (mx_mm, my_mm)
 
         x_b, y_b, w_b, h_b = cv2.boundingRect(best_cnt)
@@ -338,7 +374,8 @@ class OpenCVMouseDetector(BaseMouseDetector):
         nose_y_mm = float(pts_mm[nose_idx, 1])
 
         paws = self._estimate_coarse_paws(pts_mm, mx_mm, my_mm, self._last_dir_x)
-        gap_evidence = self._extract_gap_evidence(cnt_mask, H_ladder_to_px, ladder, mx_mm, frame_idx)
+        fov_mm = compute_camera_fov_mm(H_px_to_ladder, w, h, ladder)
+        gap_evidence = self._extract_gap_evidence(cnt_mask, H_ladder_to_px, ladder, mx_mm, frame_idx, fov_mm)
 
         return MouseDetection(
             mouse_x_mm=round(mx_mm, 3),
@@ -386,8 +423,17 @@ class OpenCVMouseDetector(BaseMouseDetector):
         ladder: dict[str, Any],
         mouse_x_mm: float,
         frame_idx: int,
+        fov_mm: Optional[list[float]] = None,
     ) -> list[dict[str, Any]]:
-        """Rectify the active mouse window into mm coordinates and measure protrusion inside each rung gap."""
+        """Measure how far the mouse silhouette drops below the rung line inside each rung gap.
+
+        The calibration maps ladder Y 0..width_mm to the vertical band between the top of the mouse
+        corridor and the rungs (Y = width_mm is the rung line, larger Y is below the rungs). Only a
+        drop *below* the rungs is a slip; the part above the band is the back / a rearing mouse.
+        Only gaps under the torso (the silhouette after removing thin legs and tail with a 9 mm
+        opening) count, so a tail hanging behind the mouse is not a slip; gaps within 12 mm of the
+        visible frame edge are skipped because the silhouette is cut there.
+        """
         meta = ladder.get("metadata") or {}
         width_mm = float(meta.get("width_mm", 50.0))
         length_mm = float(meta.get("length_mm", 530.0))
@@ -395,10 +441,9 @@ class OpenCVMouseDetector(BaseMouseDetector):
         if not gaps:
             return []
 
-        # Rectify local strip [x0_mm, x1_mm] x [-width_mm*0.6, width_mm*1.8] at 2 px/mm
         px_per_mm = 2.0
-        x0 = max(0.0, mouse_x_mm - 55.0)
-        x1 = min(length_mm, mouse_x_mm + 55.0)
+        x0 = max(-20.0, mouse_x_mm - 70.0)
+        x1 = min(length_mm + 20.0, mouse_x_mm + 70.0)
         if x1 - x0 < 10.0:
             return []
         y0 = -width_mm * 0.6
@@ -406,8 +451,6 @@ class OpenCVMouseDetector(BaseMouseDetector):
 
         out_w = max(20, int(round((x1 - x0) * px_per_mm)))
         out_h = max(20, int(round((y1 - y0) * px_per_mm)))
-
-        # Build transform from rectified strip pixel -> ladder mm -> video pixel
         M_rect_to_mm = np.array(
             [
                 [1.0 / px_per_mm, 0.0, x0],
@@ -423,35 +466,49 @@ class OpenCVMouseDetector(BaseMouseDetector):
             (out_w, out_h),
             flags=cv2.WARP_INVERSE_MAP | cv2.INTER_NEAREST,
         )
+        if not np.any(rect_mask):
+            return []
 
-        # Rung band rows in rectified coordinates: y in [0, width_mm]
-        band_top = int(round((0.0 - y0) * px_per_mm))
+        # torso = silhouette without thin parts (legs, tail): opening with a ~9 mm disc
+        k = max(5, int(round(9.0 * px_per_mm)) | 1)
+        torso = cv2.morphologyEx(rect_mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        torso_cols = np.where(torso.any(axis=0))[0]
+        if torso_cols.size == 0:
+            return []
+        tx0 = x0 + float(torso_cols.min()) / px_per_mm - 3.0
+        tx1 = x0 + float(torso_cols.max()) / px_per_mm + 3.0
+        # Only while the whole body is on the ladder: in the start / goal box the belly and the box
+        # edge sit at rung height and a waiting mouse produced long "slips" at the first gap.
+        gate_lo = min(float(meta.get("start_gate_x_mm", 0.0)), float(meta.get("end_gate_x_mm", length_mm)))
+        gate_hi = max(float(meta.get("start_gate_x_mm", 0.0)), float(meta.get("end_gate_x_mm", length_mm)))
+        if tx0 + 3.0 < gate_lo or tx1 - 3.0 > gate_hi:
+            return []
+
         band_bot = int(round((width_mm - y0) * px_per_mm))
+        edge_lo = (fov_mm[0] + 12.0) if fov_mm else -1e9
+        edge_hi = (fov_mm[1] - 12.0) if fov_mm else 1e9
 
         evidence: list[dict[str, Any]] = []
         for g in gaps:
             gx0 = float(g["x_start_mm"])
             gx1 = float(g["x_end_mm"])
-            if gx1 < x0 or gx0 > x1:
+            if gx1 < max(x0, tx0) or gx0 > min(x1, tx1):
                 continue
-            col0 = max(0, int(round((gx0 + 1.0 - x0) * px_per_mm)))
-            col1 = min(out_w, int(round((gx1 - 1.0 - x0) * px_per_mm)))
+            if gx0 < edge_lo or gx1 > edge_hi:
+                continue
+            c0 = max(gx0 + 1.0, tx0)
+            c1 = min(gx1 - 1.0, tx1)
+            col0 = max(0, int(round((c0 - x0) * px_per_mm)))
+            col1 = min(out_w, int(round((c1 - x0) * px_per_mm)))
             if col1 <= col0:
                 continue
 
-            # Measure foreground extending outside the normal ladder band (e.g. downward slip)
             below_slice = rect_mask[min(out_h, band_bot):, col0:col1]
-            above_slice = rect_mask[:max(0, band_top), col0:col1]
-
             below_ys = np.where(below_slice > 0)[0]
-            above_ys = np.where(above_slice > 0)[0]
-
-            depth_below = (float(below_ys.max()) + 1.0) / px_per_mm if len(below_ys) else 0.0
-            depth_above = (float(band_top - above_ys.min())) / px_per_mm if len(above_ys) else 0.0
-            depth_mm = max(depth_below, depth_above)
-
-            area_px = float(np.count_nonzero(below_slice) + np.count_nonzero(above_slice))
-            area_mm2 = area_px / (px_per_mm ** 2)
+            if not len(below_ys):
+                continue
+            depth_mm = (float(below_ys.max()) + 1.0) / px_per_mm
+            area_mm2 = float(np.count_nonzero(below_slice)) / (px_per_mm ** 2)
 
             if depth_mm > 0.5 and area_mm2 > 1.0:
                 score = depth_mm * 0.45 + math.sqrt(area_mm2) * 0.25
@@ -611,7 +668,7 @@ class CameraTracker:
         px_pts: list[np.ndarray] = []
         unknown_markers: list[tuple[int, np.ndarray]] = []
 
-        for c, m_id_arr in zip(corners, ids.flatten()):
+        for c, m_id_arr in zip(corners, ids.flatten(), strict=True):
             m_id = int(m_id_arr)
             c_px = c.reshape(4, 2).astype(np.float64)
             if m_id in self.aruco_mm_map:
@@ -837,7 +894,23 @@ def run_tracking_pipeline(
         min_frames=int(config.get("slip_min_frames") or 3),
         sensitivity=float(config.get("slip_sensitivity") or 0.55),
     )
-    slips = slip_detector.detect_slips(frames_out, ladder, gap_evidence=all_gap_evidence)
+    slips = slip_detector.detect_slips(
+        frames_out,
+        ladder,
+        gap_evidence=all_gap_evidence,
+        use_paw_keypoints=active_detector.detector_name != "opencv_contour",
+    )
+    # Rung-walking faults are scored during the crossings only: a mouse waiting / grooming at the start
+    # or sitting at the goal end produced long "slips" (belly at rung height, box edge, shadows).
+    runs = detect_runs(frames_out, ladder, fps)
+    if runs:
+        pad = int(round(0.3 * fps))
+        slips = [
+            sl for sl in slips
+            if any(r["start_frame"] <= int(sl["frame"]) <= r["end_frame"] + pad for r in runs)
+        ]
+        for idx, sl in enumerate(slips):
+            sl["id"] = f"s{idx + 1}"
 
     tracking_data: dict[str, Any] = {
         "video_info": {

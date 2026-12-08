@@ -949,6 +949,56 @@
     const metrics = (state.trackingData && state.trackingData.metrics) || {};
     $("lblStartGateFrame").textContent = `Frame #${metrics.start_frame ?? 0}`;
     $("lblEndGateFrame").textContent = `Frame #${metrics.end_frame ?? 0}`;
+    renderRunSelector();
+  }
+
+  // A recording usually holds several ladder crossings; the backend lists them in metrics.runs.
+  // Picking one sets the Start / Cél gates to that run (they stay editable afterwards).
+  function renderRunSelector() {
+    const sel = $("selRun");
+    const info = $("lblRunInfo");
+    if (!sel || !info) return;
+    const metrics = (state.trackingData && state.trackingData.metrics) || {};
+    const runs = Array.isArray(metrics.runs) ? metrics.runs : [];
+    const fps = getFps();
+    const active = runs.find((r) => r.start_frame === metrics.start_frame && r.end_frame === metrics.end_frame);
+    sel.innerHTML = "";
+    if (!runs.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Nincs felismert futás";
+      sel.appendChild(opt);
+      sel.disabled = true;
+      info.textContent = "—";
+      return;
+    }
+    const custom = document.createElement("option");
+    custom.value = "";
+    custom.textContent = active ? "Kézi kapuk…" : "Kézi kapuk (aktív)";
+    sel.appendChild(custom);
+    runs.forEach((r) => {
+      const opt = document.createElement("option");
+      opt.value = String(r.index);
+      const t0 = (r.start_frame / fps).toFixed(1);
+      opt.textContent = `#${r.index} • ${t0} s • ${Number(r.time_s).toFixed(2)} s • ${r.slip_count ?? 0} hiba`;
+      sel.appendChild(opt);
+    });
+    sel.value = active ? String(active.index) : "";
+    sel.disabled = false;
+    const goalNote = metrics.goal_gate_visible === false ? " • cél a képen kívül: a látható szakasz végéig" : "";
+    info.textContent = `${runs.length} futás${goalNote}`;
+  }
+
+  function selectRun(index) {
+    if (!state.trackingData) return;
+    const runs = (state.trackingData.metrics && state.trackingData.metrics.runs) || [];
+    const r = runs.find((x) => String(x.index) === String(index));
+    if (!r) return;
+    const m = state.trackingData.metrics;
+    m.start_frame = r.start_frame;
+    m.end_frame = r.end_frame;
+    recomputeLocalMetrics();
+    seekToFrame(r.start_frame);
   }
 
   function scheduleServerSync() {
@@ -1350,6 +1400,9 @@
     });
 
     // Gate tuning buttons
+    $("selRun").addEventListener("change", (evt) => {
+      if (evt.target.value) selectRun(evt.target.value);
+    });
     $("btnStartMinus").addEventListener("click", () => adjustGate("start", state.trackingData.metrics.start_frame - 1));
     $("btnStartPlus").addEventListener("click", () => adjustGate("start", state.trackingData.metrics.start_frame + 1));
     $("btnStartSetCur").addEventListener("click", () => adjustGate("start", state.currentFrame));

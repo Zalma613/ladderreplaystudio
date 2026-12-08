@@ -135,7 +135,12 @@ def ensure_browser_mp4(
         "-i",
         str(input_path),
         "-vf",
-        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        # deinterlace camcorder .MTS (50i) fields only where the stream flags them as interlaced
+        "yadif=mode=send_frame:parity=auto:deint=interlaced,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        # constant frame rate: phone videos are variable-rate, while the analysis, the timeline and
+        # the exported timings all use frame_index / fps
+        "-fps_mode",
+        "cfr",
         "-c:v",
         "libx264",
         "-preset",

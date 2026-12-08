@@ -34,12 +34,17 @@ class ModelBasedSlipDetector:
         frames: list[dict[str, Any]],
         ladder: dict[str, Any],
         gap_evidence: Optional[list[dict[str, Any]]] = None,
+        use_paw_keypoints: bool = True,
     ) -> list[dict[str, Any]]:
-        """Run slip detection using paw keypoints when present, supplemented by gap protrusion evidence."""
+        """Run slip detection using paw keypoints when present, supplemented by gap protrusion evidence.
+
+        `use_paw_keypoints=False` for the built-in contour detector: its "paws" are only the extreme
+        points of the silhouette (tail tip, the back of a rearing mouse) and are not used for slips.
+        """
         if not frames:
             return []
 
-        has_paws = any(
+        has_paws = use_paw_keypoints and any(
             isinstance(f.get("paws"), dict)
             and any(f["paws"].get(k) is not None for k in PAW_KEYS)
             for f in frames
@@ -116,11 +121,12 @@ class ModelBasedSlipDetector:
                     if not (gx0 + self.gap_margin_mm <= x_val <= gx1 - self.gap_margin_mm):
                         continue
 
-                # Excursion: either protruding outside ladder rail [0, width_mm] or sudden deviation from baseline
-                rail_exc = max(0.0, -y_val, y_val - width_mm)
-                rel_exc = abs(y_val - baseline_y)
+                # Excursion *below* the rung line (Y > width_mm) or below the paw's own baseline. Upward
+                # movement is a normal step (or rearing), not a slip.
+                rail_exc = max(0.0, y_val - width_mm)
+                rel_exc = max(0.0, y_val - baseline_y)
                 if np.isfinite(body_ys[i]):
-                    rel_exc = max(rel_exc, abs(y_val - body_ys[i]) - 0.35 * width_mm)
+                    rel_exc = max(rel_exc, (y_val - body_ys[i]) - 0.35 * width_mm)
 
                 exc = max(rail_exc * 1.4, rel_exc)
                 if exc >= adaptive_thresh:
@@ -161,12 +167,12 @@ class ModelBasedSlipDetector:
         if not all_scores:
             return []
 
-        arr = np.asarray(all_scores, dtype=np.float64)
-        med = float(np.median(arr))
-        mad = float(np.median(np.abs(arr - med))) + 1e-6
-        # Higher sensitivity -> lower threshold
-        k_sigma = 1.6 + (1.0 - self.sensitivity) * 2.6
-        score_thresh = max(1.15, med + k_sigma * (1.4826 * mad))
+        # Absolute criterion in ladder millimetres: how far the silhouette drops below the rung line.
+        # (A threshold relative to the score distribution follows whatever dominates the evidence,
+        # e.g. a tail or the goal box, and flagged most of a 4-minute recording.)
+        depth_thresh = 3.0 + (1.0 - self.sensitivity) * 5.0
+        area_thresh = 3.0 + (1.0 - self.sensitivity) * 6.0
+        score_thresh = 1.0
 
         gaps = ladder.get("gaps") or []
         candidates: list[dict[str, Any]] = []
@@ -185,9 +191,9 @@ class ModelBasedSlipDetector:
                 ev = by_frame.get(f_idx, {}).get(g_idx)
                 if not ev:
                     continue
-                if ev["score"] >= score_thresh and ev["depth_mm"] >= (2.0 + (1.0 - self.sensitivity) * 2.5):
+                if ev["depth_mm"] >= depth_thresh and ev["area_mm2"] >= area_thresh:
                     active_mask[i] = True
-                    scores[i] = ev["score"] / max(score_thresh, 1e-3)
+                    scores[i] = max(ev["score"], ev["depth_mm"] / depth_thresh) / max(score_thresh, 1e-3)
 
             runs = self._extract_runs(frames, active_mask, scores, gap_indices, xs, limb="auto")
             for r in runs:

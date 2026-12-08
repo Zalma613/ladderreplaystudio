@@ -13,7 +13,7 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">LT</div>
         <div>
-          <h1>Ladder Telemetry &amp; Replay Studio <span class="muted" style="font-size:12px;font-weight:500;">v0.0.1</span></h1>
+          <h1>Ladder Telemetry &amp; Replay Studio <span class="muted" style="font-size:12px;font-weight:500;">v0.0.2</span></h1>
           <p class="subtitle">Szinkronizált digitális iker, kézi validáló &amp; H.264 MP4 export</p>
         </div>
       </div>
@@ -152,6 +152,17 @@
             </div>
           </div>
           <div class="gate-editor">
+            <div class="gate-row run-row">
+              <div>
+                <span class="gate-name">Futás</span>
+                <span class="gate-frame mono" id="lblRunInfo">—</span>
+              </div>
+              <div class="gate-controls">
+                <select id="selRun" aria-label="Futás kiválasztása" disabled>
+                  <option value="">Nincs felismert futás</option>
+                </select>
+              </div>
+            </div>
             <div class="gate-row">
               <div>
                 <span class="gate-name text-emerald">Start kapu</span>

@@ -119,22 +119,48 @@ def _create_session() -> dict[str, Any]:
         return sess
 
 
+def _restore_session_from_disk(sid: str, sdir: Path) -> dict[str, Any]:
+    """Rebuild a session after a server restart from the files it saved (ladder, video, tracking).
+
+    Before, only the preview video came back: the ladder and the analysed tracking data were lost,
+    so a reloaded page could neither re-export nor edit the slips of an existing session.
+    """
+    ladder = None
+    tracking = None
+    video_info = None
+    ladder_path = sdir / "ladder_model.json"
+    if ladder_path.is_file():
+        try:
+            ladder = normalize_ladder_model(json.loads(ladder_path.read_text(encoding="utf-8")))
+        except (ValueError, json.JSONDecodeError):
+            ladder = None
+    track_path = sdir / "tracking_data.json"
+    if track_path.is_file():
+        try:
+            tracking = json.loads(track_path.read_text(encoding="utf-8"))
+            video_info = tracking.get("video_info")
+        except json.JSONDecodeError:
+            tracking = None
+    preview = sdir / "preview.mp4"
+    raw = next((p for p in sorted(sdir.glob("input.*")) if p.is_file()), None)
+    return {
+        "id": sid,
+        "dir": sdir,
+        "created_at": time.time(),
+        "ladder": ladder,
+        "raw_video_path": raw,
+        "preview_video_path": preview if preview.exists() else None,
+        "video_info": video_info,
+        "tracking_data": tracking,
+    }
+
+
 def _get_session(sid: str) -> dict[str, Any]:
     with STATE_LOCK:
         if sid not in SESSIONS:
             sdir = SESSIONS_DIR / sid
             if sdir.is_dir():
-                # Restore minimal handle if directory still exists on disk
-                SESSIONS[sid] = {
-                    "id": sid,
-                    "dir": sdir,
-                    "created_at": time.time(),
-                    "ladder": None,
-                    "raw_video_path": None,
-                    "preview_video_path": sdir / "preview.mp4" if (sdir / "preview.mp4").exists() else None,
-                    "video_info": None,
-                    "tracking_data": None,
-                }
+                SESSIONS[sid] = _restore_session_from_disk(sid, sdir)
             else:
                 raise HTTPException(status_code=404, detail="A munkamenet lejárt vagy nem található.")
         SESSIONS.move_to_end(sid)
@@ -406,6 +432,7 @@ async def load_demo(sid: str) -> dict[str, Any]:
             raise HTTPException(status_code=404, detail="Nincs alapértelmezett ladder_model.json a demóhoz.")
         ladder = normalize_ladder_model(json.loads(default_path.read_text(encoding="utf-8")))
         sess["ladder"] = ladder
+    (sess["dir"] / "ladder_model.json").write_text(json.dumps(ladder, indent=2, ensure_ascii=False), encoding="utf-8")
 
     demo_video_path = sess["dir"] / "preview.mp4"
     tracking_data = generate_demo_session(ladder, demo_video_path)

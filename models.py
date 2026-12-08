@@ -404,6 +404,119 @@ def normalize_tracking_data(
     return to_native(normalized)
 
 
+def _measured_span(frames: list[dict[str, Any]], ladder: dict[str, Any]) -> tuple[float, float, bool, bool]:
+    """Start / goal line actually used for timing: the gates, clipped to what the camera sees.
+
+    A static camera often shows only part of the ladder (1st-round side view: -20..291 mm of a 530 mm
+    ladder), so the goal gate is never crossed in the image. Then the visible end (15 mm inside the
+    frame edge) is used and flagged.
+    """
+    meta = ladder.get("metadata") or {}
+    start_x = float(meta.get("start_gate_x_mm", 0.0))
+    end_x = float(meta.get("end_gate_x_mm", meta.get("length_mm", 530.0)))
+    lo_gate, hi_gate = min(start_x, end_x), max(start_x, end_x)
+    fovs = [f.get("camera_fov_mm") for f in frames if isinstance(f.get("camera_fov_mm"), (list, tuple))]
+    if not fovs:
+        return lo_gate, hi_gate, True, True
+    fov_lo = min(float(v[0]) for v in fovs)
+    fov_hi = max(float(v[1]) for v in fovs)
+    lo_vis = lo_gate >= fov_lo + 5.0
+    hi_vis = hi_gate <= fov_hi - 5.0
+    lo = lo_gate if lo_vis else fov_lo + 15.0
+    hi = hi_gate if hi_vis else fov_hi - 15.0
+    if hi - lo < 50.0:
+        return lo_gate, hi_gate, lo_vis, hi_vis
+    return lo, hi, lo_vis, hi_vis
+
+
+def detect_runs(frames: list[dict[str, Any]], ladder: dict[str, Any], fps: float) -> list[dict[str, Any]]:
+    """Split a recording into ladder crossings (a session usually holds several runs).
+
+    A run starts when the body leaves the start zone for good (after the nose, else the body centre,
+    crossed the start line) and ends at the first frame the nose reaches the goal line. Gaps in tracking up
+    to 0.5 s are bridged; longer gaps (mouse carried back to the start) break the run.
+    """
+    meta = ladder.get("metadata") or {}
+    start_x = float(meta.get("start_gate_x_mm", 0.0))
+    end_x = float(meta.get("end_gate_x_mm", meta.get("length_mm", 530.0)))
+    sign = 1.0 if end_x >= start_x else -1.0
+    lo, hi, lo_vis, hi_vis = _measured_span(frames, ladder)
+    a_line, b_line = (lo, hi) if sign > 0 else (hi, lo)
+
+    pts: list[tuple[int, float]] = []
+    for f in frames:
+        x = f.get("nose_x_mm") if f.get("nose_x_mm") is not None else f.get("mouse_x_mm")
+        if x is not None:
+            pts.append((int(f["frame"]), float(x) * sign))
+    if len(pts) < 2:
+        return []
+    a_s, b_s = a_line * sign, b_line * sign
+    max_gap = max(2, int(round(0.5 * fps)))
+
+    # A crossing must hold: the next 3 samples stay on the far side (a one-frame jump of the track
+    # onto a shadow / reflection is not a crossing).
+    xs_only = [p[1] for p in pts]
+
+    def _holds(k: int, line: float) -> bool:
+        nxt = xs_only[k:k + 3]
+        return len(nxt) >= 2 and all(v >= line for v in nxt)
+
+    # When a tracked stretch already begins just past the start line (the video starts with the nose
+    # out of the start box, or the track is picked up late), the run starts when the mouse sets off:
+    # the first frame it is >= 20 mm ahead of where the stretch began.
+    depart_mm = 20.0
+    near_start = a_s + 60.0  # only a stretch picked up near the start box can start a run this way
+    runs: list[dict[str, Any]] = []
+    last_start: Optional[int] = None
+    origin: Optional[float] = pts[0][1] if a_s <= pts[0][1] < near_start else None
+    prev_f, prev_x = pts[0]
+    for k in range(1, len(pts)):
+        fr, x = pts[k]
+        if fr - prev_f > max_gap:
+            last_start = None  # tracking lost / mouse carried back: no run spans this
+            origin = x if a_s <= x < near_start else None
+        elif prev_x < a_s <= x and _holds(k, a_s):
+            last_start = fr
+            origin = None
+        elif last_start is None and origin is not None and x >= origin + depart_mm and _holds(k, origin + depart_mm):
+            last_start = fr
+            origin = None
+        elif last_start is not None and prev_x < b_s <= x and _holds(k, b_s):
+            runs.append({"start_frame": int(last_start), "end_frame": int(fr)})
+            last_start = None
+            origin = None
+        elif x < a_s and k + 1 < len(pts) and xs_only[k + 1] < a_s:
+            last_start = None
+            origin = None
+        prev_f, prev_x = fr, x
+
+    # A mouse often waits with its nose out of the start box for many seconds before setting off. The
+    # crossing is timed from when the body leaves the start zone for good (body centre > start line +
+    # 40 mm, i.e. the whole mouse is on the rungs), not from the first time the nose pokes out.
+    body = {int(f["frame"]): float(f["mouse_x_mm"]) * sign for f in frames if f.get("mouse_x_mm") is not None}
+    zone = a_s + 40.0
+    for r in runs:
+        last_in = None
+        for fr in range(r["start_frame"], r["end_frame"] + 1):
+            bx = body.get(fr)
+            if bx is not None and bx < zone:
+                last_in = fr
+        if last_in is not None and last_in + 1 < r["end_frame"]:
+            r["start_frame"] = int(last_in + 1)
+
+    for i, r in enumerate(runs):
+        dur = max(1e-6, (r["end_frame"] - r["start_frame"]) / fps)
+        r["index"] = i + 1
+        r["time_s"] = round(dur, 4)
+        r["start_line_mm"] = round(a_line, 2)
+        r["goal_line_mm"] = round(b_line, 2)
+        r["distance_mm"] = round(abs(b_line - a_line), 2)
+        r["avg_speed_cm_s"] = round(abs(b_line - a_line) / 10.0 / dur, 2)
+        r["start_gate_visible"] = bool(lo_vis if sign > 0 else hi_vis)
+        r["goal_gate_visible"] = bool(hi_vis if sign > 0 else lo_vis)
+    return runs
+
+
 def detect_gate_frames(frames: list[dict[str, Any]], ladder: dict[str, Any]) -> tuple[int, int]:
     """Estimate Start and End gate crossing frames from mouse_x_mm or nose_x_mm."""
     if not frames:
@@ -456,7 +569,11 @@ def recompute_metrics(
     fps = float(v_info.get("fps") or 30.0) or 30.0
 
     existing_metrics = tracking_data.get("metrics") or {}
-    auto_start, auto_end = detect_gate_frames(frames, ladder)
+    runs = detect_runs(frames, ladder, fps)
+    if runs:
+        auto_start, auto_end = runs[0]["start_frame"], runs[0]["end_frame"]
+    else:
+        auto_start, auto_end = detect_gate_frames(frames, ladder)
 
     if preserve_explicit_gates and existing_metrics.get("start_frame") is not None:
         start_frame = int(existing_metrics["start_frame"])
@@ -500,6 +617,9 @@ def recompute_metrics(
         avg_speed_cm_s = 0.0
 
     max_speed_cm_s = max(speeds_in_run) if speeds_in_run else 0.0
+    run_match = next((r for r in runs if r["start_frame"] == start_frame and r["end_frame"] == end_frame), None)
+    if run_match is not None:
+        avg_speed_cm_s = float(run_match["avg_speed_cm_s"])
 
     # Sync slip gap_index & timestamps
     for idx, sl in enumerate(slips):
@@ -516,7 +636,20 @@ def recompute_metrics(
 
     slips.sort(key=lambda s: (int(s["frame"]), float(s["x_mm"])))
 
+    for r in runs:
+        in_run = [sl for sl in slips if r["start_frame"] <= int(sl.get("frame", -1)) <= r["end_frame"]]
+        r["slip_count"] = len(in_run)
+    active_run = next(
+        (r["index"] for r in runs if r["start_frame"] == start_frame and r["end_frame"] == end_frame), None
+    )
+    lo, hi, lo_vis, hi_vis = _measured_span(frames, ladder)
+
     tracking_data["metrics"] = {
+        "runs": runs,
+        "run_count": len(runs),
+        "active_run": active_run,
+        "measured_span_mm": [round(lo, 2), round(hi, 2)],
+        "goal_gate_visible": bool(hi_vis),
         "start_frame": int(start_frame),
         "end_frame": int(end_frame),
         "traversal_time_s": round(float(traversal_time_s), 4),
@@ -556,6 +689,28 @@ def export_results_csv(tracking_data: dict[str, Any], ladder: dict[str, Any]) ->
     writer.writerow(["Confirmed_Slips", metrics.get("confirmed_slips", 0)])
     writer.writerow(["Manual_Slips", metrics.get("manual_slips", 0)])
     writer.writerow(["Auto_Slips", metrics.get("auto_slips", 0)])
+    span = metrics.get("measured_span_mm") or ["", ""]
+    writer.writerow(["Measured_Span_mm", span[0], span[1]])
+    writer.writerow(["Goal_Gate_Visible", "igen" if metrics.get("goal_gate_visible", True) else "nem (a látható szakasz végéig mérve)"])
+    writer.writerow([])
+
+    writer.writerow(["# Futasok (Runs)"])
+    writer.writerow(["run", "start_frame", "end_frame", "start_time_s", "end_time_s", "time_s", "distance_mm", "avg_speed_cm_s", "slips", "goal_gate_visible"])
+    for r in metrics.get("runs") or []:
+        writer.writerow(
+            [
+                r.get("index", ""),
+                r.get("start_frame", ""),
+                r.get("end_frame", ""),
+                f"{int(r.get('start_frame', 0)) / fps:.4f}",
+                f"{int(r.get('end_frame', 0)) / fps:.4f}",
+                r.get("time_s", ""),
+                r.get("distance_mm", ""),
+                r.get("avg_speed_cm_s", ""),
+                r.get("slip_count", ""),
+                "igen" if r.get("goal_gate_visible", True) else "nem",
+            ]
+        )
     writer.writerow([])
 
     writer.writerow(["# Felrelepesek (Slips)"])
