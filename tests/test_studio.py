@@ -221,12 +221,12 @@ class StudioTestSuite(unittest.TestCase):
         self.assertEqual(info["height"] % 2, 0)
 
     def test_07_fastapi_endpoints_lifecycle(self) -> None:
-        self.assertEqual(APP_VERSION, "0.0.2")
+        self.assertEqual(APP_VERSION, "0.0.3")
         self.assertTrue(callable(launcher.main))
         with TestClient(app) as client:
             h = client.get("/api/health")
             self.assertEqual(h.status_code, 200)
-            self.assertEqual(h.json()["version"], "0.0.2")
+            self.assertEqual(h.json()["version"], "0.0.3")
             self.assertTrue(h.json()["has_default_ladder"])
 
             s = client.post("/api/session/create")

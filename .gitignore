@@ -18,3 +18,6 @@ dmg_staging/
 *.mov
 *.avi
 *.mkv
+
+# Változásnapló PDF-ek csak helyben
+docs/*_valtozasnaplo.pdf

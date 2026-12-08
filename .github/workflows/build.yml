@@ -118,7 +118,7 @@ jobs:
           pyinstaller --noconfirm --clean --windowed \
             --name "Ladder Replay Studio" \
             --icon "assets/icon.icns" \
-            --osx-bundle-identifier "com.zalma.ladderreplaystudio" \
+            --osx-bundle-identifier "io.github.mousekinetics.ladderreplaystudio" \
             --add-data "static:static" \
             --add-data "assets:assets" \
             --collect-all cv2 \

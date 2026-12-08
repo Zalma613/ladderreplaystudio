@@ -1,4 +1,4 @@
-# Ladder Telemetry & Replay Studio (v0.0.2)
+# Ladder Telemetry & Replay Studio (v0.0.3)
 
 Helyben futtatható, interaktív webalkalmazás és asztali alkalmazás (`.exe` / `.dmg`) egér-létrateszt videók elemzéséhez, szinkronizált 2D „digitális iker” animálásához, kézi félrelépés- és kapu-validáláshoz, valamint H.264 MP4 és CSV/JSON exportáláshoz.
 
@@ -15,7 +15,7 @@ Helyben futtatható, interaktív webalkalmazás és asztali alkalmazás (`.exe` 
   3. **Telemetria HUD & Idővonal:** Digitális stopper (`0.000 s`), sebességadatok, élőben rajzolódó sebességgrafikon, `Space` / `0.1x–1x` / `←` `→` vezérlés, kapu-finomhangolás és félrelépés-szerkesztő (`S` gyorsbillentyűvel).
 - **Export (`renderer.py`, `models.py`):** Osztott képernyős vagy Digitális Iker + HUD H.264 MP4 export (`1x` / `0.5x`), valamint Excel / OriginPro kompatibilis UTF-8 BOM CSV és JSON export.
 
-## Futások és mérés (v0.0.2)
+## Futások és mérés
 - Egy felvétel több átfutást is tartalmazhat: a program automatikusan **futásokra bontja** (`models.detect_runs`). Egy futás akkor kezdődik, amikor az egér teste végleg elhagyja a start zónát (testközép > startvonal + 40 mm), és akkor ér véget, amikor az orra eléri a célvonalat. 0,5 s-nál hosszabb követés-kiesés (pl. az egeret visszaviszik) megszakítja a futást.
 - Ha a kamera nem látja a célkaput (pl. oldalnézet, csak a létra egy része látszik), a mérés a **látható szakasz végéig** tart (képszél − 15 mm); ezt a `Goal_Gate_Visible = False` jelzi a CSV-ben.
 - A félrelépés-jelöltek csak a futások alatt számítanak; a felületen a *Futás* választóval lehet a futások között váltani, a CSV külön „Futások (Runs)” táblát tartalmaz.
@@ -39,7 +39,7 @@ python3 app.py
 Indítás után nyisd meg a böngészőben: `http://localhost:8001`
 
 ## Asztali kiadás (.exe és .dmg)
-A `.github/workflows/build.yml` workflow minden `v*` tag (`v0.0.2`, stb.) pusholásakor automatikusan lefordítja a teszteket követően:
+A `.github/workflows/build.yml` workflow minden `v*` tag (`v0.0.3`, stb.) pusholásakor automatikusan lefordítja a teszteket követően:
 - **Windows x64:** `LadderReplayStudio.exe`
 - **macOS:** `LadderReplayStudio_macOS.dmg`
 
@@ -47,3 +47,7 @@ A `.github/workflows/build.yml` workflow minden `v*` tag (`v0.0.2`, stb.) pushol
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Változásnapló
+
+Lásd [`CHANGELOG.md`](CHANGELOG.md).
